@@ -1,0 +1,209 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, params};
+
+use crate::model::{ItemKind, SavedItem};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub fn new_id() -> String {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:x}-{seq:x}")
+}
+
+fn data_root() -> PathBuf {
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(dir).join("Templateizer");
+    }
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("templateizer")
+}
+
+#[derive(Clone, Debug)]
+pub struct Store {
+    root: PathBuf,
+}
+
+impl Store {
+    pub fn new() -> io::Result<Self> {
+        Self::at(data_root())
+    }
+
+    pub fn at(root: PathBuf) -> io::Result<Self> {
+        fs::create_dir_all(root.join("media"))?;
+        let store = Self { root };
+        for kind in [ItemKind::Design, ItemKind::Template] {
+            if !store.file(kind).exists() {
+                store.write_list(kind, &[])?;
+            }
+        }
+        let _ = store.open_db();
+        Ok(store)
+    }
+
+    fn file(&self, kind: ItemKind) -> PathBuf {
+        self.root.join(kind.file_name())
+    }
+
+    pub fn sqlite_path(&self) -> PathBuf {
+        self.root.join("templateizer.sqlite")
+    }
+
+    fn open_db(&self) -> rusqlite::Result<Connection> {
+        let db = Connection::open(self.sqlite_path())?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS items (
+                kind TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                design TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (kind, id)
+            )",
+        )?;
+        Ok(db)
+    }
+
+    fn mirror_sqlite(&self, kind: ItemKind, items: &[SavedItem]) -> rusqlite::Result<()> {
+        let mut db = self.open_db()?;
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM items WHERE kind = ?1", params![kind.db_name()])?;
+        for item in items {
+            let design = serde_json::to_string(&item.design)
+                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+            tx.execute(
+                "INSERT INTO items (kind, id, name, design, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![kind.db_name(), item.id, item.name, design, now],
+            )?;
+        }
+        tx.commit()
+    }
+
+    pub fn sqlite_items(&self, kind: ItemKind) -> Vec<SavedItem> {
+        let Ok(db) = self.open_db() else { return Vec::new() };
+        let Ok(mut statement) = db.prepare(
+            "SELECT id, name, design FROM items WHERE kind = ?1 ORDER BY updated_at, id",
+        ) else { return Vec::new() };
+        let Ok(rows) = statement.query_map(params![kind.db_name()], |row| {
+            let id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let design: String = row.get(2)?;
+            Ok((id, name, design))
+        }) else { return Vec::new() };
+        rows.filter_map(|row| row.ok()).filter_map(|(id, name, design)| {
+            serde_json::from_str(&design).ok().map(|design| SavedItem { id, name, design })
+        }).collect()
+    }
+
+    pub fn media_dir(&self) -> PathBuf {
+        self.root.join("media")
+    }
+
+    pub fn media_path(&self, name: &str) -> PathBuf {
+        self.media_dir().join(name)
+    }
+
+    fn read_list(&self, kind: ItemKind) -> Vec<SavedItem> {
+        let Ok(json) = fs::read_to_string(self.file(kind)) else { return Vec::new() };
+        serde_json::from_str(&json).unwrap_or_default()
+    }
+
+    fn write_list(&self, kind: ItemKind, items: &[SavedItem]) -> io::Result<()> {
+        let json = serde_json::to_string_pretty(items)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let path = self.file(kind);
+        let temp = path.with_extension("json.tmp");
+        fs::write(&temp, json)?;
+        fs::rename(temp, path)
+    }
+
+    pub fn list(&self, kind: ItemKind) -> Vec<SavedItem> {
+        let items = self.read_list(kind);
+        if !items.is_empty() {
+            return items;
+        }
+        let recovered = self.sqlite_items(kind);
+        if !recovered.is_empty() {
+            let _ = self.write_list(kind, &recovered);
+        }
+        recovered
+    }
+
+    pub fn save(&self, kind: ItemKind, item: SavedItem) -> io::Result<()> {
+        let mut items = self.read_list(kind);
+        if let Some(existing) = items.iter_mut().find(|old| old.id == item.id) {
+            *existing = item;
+        } else {
+            items.push(item);
+        }
+        self.write_list(kind, &items)?;
+        let _ = self.mirror_sqlite(kind, &items);
+        Ok(())
+    }
+
+    pub fn delete(&self, kind: ItemKind, id: &str) -> io::Result<()> {
+        let items: Vec<SavedItem> = self.read_list(kind).into_iter().filter(|item| item.id != id).collect();
+        self.write_list(kind, &items)?;
+        let _ = self.mirror_sqlite(kind, &items);
+        Ok(())
+    }
+
+    pub fn load(&self, kind: ItemKind, id: &str) -> Option<SavedItem> {
+        self.read_list(kind).into_iter().find(|item| item.id == id)
+    }
+
+    pub fn import_media(&self, source: &Path) -> io::Result<String> {
+        let extension = source.extension().and_then(|ext| ext.to_str()).unwrap_or("png");
+        let name = format!("{}.{}", new_id(), extension);
+        fs::copy(source, self.media_path(&name))?;
+        Ok(name)
+    }
+
+    #[allow(dead_code)]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Canvas, Design};
+
+    fn item(id: &str) -> SavedItem {
+        SavedItem {
+            id: id.to_owned(),
+            name: format!("Item {id}"),
+            design: Design::new("test", Canvas::new(100, 100, "#ffffff"), vec![]),
+        }
+    }
+
+    #[test]
+    fn save_load_and_delete_round_trip() {
+        let root = std::env::temp_dir().join(format!("templateizer-test-{}", new_id()));
+        let store = Store::at(root.clone()).unwrap();
+        store.save(ItemKind::Design, item("a")).unwrap();
+        store.save(ItemKind::Design, item("b")).unwrap();
+        assert_eq!(store.list(ItemKind::Design).len(), 2);
+        assert_eq!(store.sqlite_items(ItemKind::Design).len(), 2);
+        assert!(store.sqlite_path().exists());
+        assert_eq!(store.load(ItemKind::Design, "a").unwrap().name, "Item a");
+        store.save(ItemKind::Design, SavedItem { name: "Renamed".into(), ..item("a") }).unwrap();
+        assert_eq!(store.list(ItemKind::Design).len(), 2);
+        assert_eq!(store.load(ItemKind::Design, "a").unwrap().name, "Renamed");
+        store.delete(ItemKind::Design, "b").unwrap();
+        assert_eq!(store.list(ItemKind::Design).len(), 1);
+        assert_eq!(store.sqlite_items(ItemKind::Design).len(), 1);
+        assert!(store.load(ItemKind::Design, "b").is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

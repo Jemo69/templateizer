@@ -1,0 +1,29 @@
+[package]
+name = "templateizer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46", default-features = true, features = ["native-file-dialog"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
