@@ -379,6 +379,31 @@ fn right_panel(s: &State) -> El {
             .child(file_button("PNG", "export-png", false, false))
             .child(file_button("JPG", "export-jpg", false, true))));
 
+    let mut comments = col().gap(6.0)
+        .child(field("Comment author", "comment_author", s, false))
+        .child(field("Comment", "comment_body", s, true))
+        .child(button("Add comment", "add-comment", |s| s.add_comment()));
+    for comment in &s.comments {
+        let id = comment.id.clone();
+        let resolve = id.clone();
+        let remove = id.clone();
+        let label = if comment.resolved {
+            format!("done: {}", comment.summary())
+        } else {
+            format!("{} -> {}", comment.target, comment.summary())
+        };
+        comments = comments.child(row().gap(4.0).items_center()
+            .child(text(label).font(type_::LABEL).color(t.text).h(30.0).shrink())
+            .child(if comment.resolved { el() } else {
+                button("Done", format!("resolve-{id}"), move |s| s.resolve_comment(&resolve))
+            })
+            .child(button("x", format!("delete-comment-{id}"), move |s| s.delete_comment(&remove))));
+    }
+    if s.comments.is_empty() {
+        comments = comments.child(text("No comments yet.").font(type_::LABEL).color(t.text_secondary));
+    }
+    content = content.child(section("Comments", comments));
+
     if let Some(el) = s.selected_element() {
         let mut editor = col().gap(8.0);
         editor = editor.child(row().gap(6.0)

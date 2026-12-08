@@ -3,20 +3,12 @@
 
 #![forbid(unsafe_code)]
 
-mod app;
-mod draw;
-mod export;
-mod model;
-mod store;
-mod templates;
-mod view;
-
 use rune::{AppSpec, Key, KeyEvent, Tx};
 
 #[cfg(test)]
 use rune::{Env, Runtime};
 
-use crate::app::State;
+use templateizer::app::State;
 
 fn on_key(s: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     let command = match &event.key {
@@ -51,6 +43,14 @@ fn setup(s: &mut State, waker: rune::Waker) {
     s.setup(waker);
 }
 
+fn poll(s: &mut State, now: f64, _: &mut Tx) -> bool {
+    if now - s.last_poll < 1.0 {
+        return false;
+    }
+    s.last_poll = now;
+    s.sync_from_disk()
+}
+
 fn main() {
     rune::run(AppSpec::<State> {
         scenes: &[
@@ -59,15 +59,17 @@ fn main() {
             ("thumbnail", |s| s.load_starter("youtube-thumbnail")),
         ],
         setup: Some(setup),
+        poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Templateizer", (1360.0, 860.0), State::new, view::view)
+        ..AppSpec::new("Templateizer", (1360.0, 860.0), State::new, templateizer::view::view)
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ItemKind;
+    use templateizer::model::ItemKind;
+    use templateizer::store;
 
     fn test_state(root: std::path::PathBuf) -> State {
         let store = store::Store::at(root).unwrap();
@@ -81,7 +83,7 @@ mod tests {
     #[test]
     fn starter_template_loads_and_is_editable() {
         let root = std::env::temp_dir().join(format!("templateizer-ui-{}", store::new_id()));
-        let mut rt = Runtime::new(test_state(root.clone()), view::view, (1360.0, 860.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(test_state(root.clone()), templateizer::view::view, (1360.0, 860.0), Env::new(true, 1.0));
         frame(&mut rt);
         assert_eq!(rt.state.design.elements.len(), 6);
 

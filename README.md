@@ -2,7 +2,9 @@
 
 Templateizer is a small native desktop image editor built with Rune, the GPU-rendered Rust UI framework from anomalyco. Designs are made of layers you can move, resize, rotate, and restyle. Eight starter templates are included, and any design can be saved as a reusable template.
 
-The app stores designs and templates as JSON on disk. Images you add are copied into the same folder. There is no backend and no publishing step.
+The app stores designs, templates, and comments as JSON on disk with a SQLite mirror. Images you add are copied into the same folder. There is no backend and no publishing step.
+
+The repository is at https://github.com/Jemo69/templateizer.
 
 ## Requirements
 
@@ -42,6 +44,22 @@ The right panel edits the selected layer: text, font family, weight, size, colou
 
 The canvas presets are 1080 x 1080, 1080 x 1920, 1280 x 720, and 794 x 1123 for A4 posters. Any size can also be typed into the Document fields.
 
+## Comments and agents
+
+The Comments section in the right panel holds notes tied to a design or a selected layer. Add a comment, then press "ok" on it once the requested change is done. Comments are stored in `comments.json` and mirrored into SQLite. The open app checks the store every second, so changes made by an agent appear without restarting.
+
+The MCP server is a second binary that reads and writes the same store:
+
+```
+cargo run --bin mcp
+```
+
+Register it with an agent as a stdio MCP server pointing at the built `mcp` binary. It offers tools to list, read, save, and delete templates and designs, and to list, add, resolve, and delete comments. The `address_comments` prompt and `templateizer://workflow` resource tell the agent to fetch comments once, make the requested edits with `save_template` or `save_design`, then resolve each addressed comment. Repeated polling without edits is called out as incomplete work. This keeps the human and the agent working on the same templates while they are open.
+
+## Releases
+
+`.github/workflows/release.yml` runs on a `v*` tag or manual dispatch. It builds release binaries for Linux, Windows, and macOS, packs the binary, README, and LICENSE into archives, and builds signed debug APKs for Android arm64 and x86_64 using the vendored Rune Kotlin host and `scripts/android-apk.sh`. All artifacts attach to a GitHub Release. The Rune git revision must stay identical in `Cargo.toml` and the Android host sources.
+
 ## Local storage
 
 Designs, templates, and imported images live under `templateizer` in your data directory: `~/.local/share/templateizer` on Linux when `XDG_DATA_HOME` is unset, and `%LOCALAPPDATA%\Templateizer` on Windows. The files are `designs.json`, `templates.json`, `templateizer.sqlite`, and the `media` folder. Every save and delete updates both the JSON files and the SQLite database. If the JSON files are lost or emptied, the app recovers the entries from SQLite. Saving a design again creates a new entry, so earlier versions stay available.
@@ -61,4 +79,4 @@ The `poster`, `story`, and `thumbnail` scenes load matching starter templates. S
 
 ## Source layout
 
-`src/model.rs` defines designs, layers, and saved items. `src/templates.rs` holds the eight starter templates. `src/store.rs` reads and writes the JSON files and the mirrored SQLite database on disk. `src/app.rs` owns state, editing, history, and actions. `src/draw.rs` builds the view for a layer. `src/view.rs` holds the Rune view functions. `src/export.rs` renders a design offscreen and writes PNG or JPG. `src/main.rs` wires up the app, keyboard shortcuts, scenes, and tests.
+`src/model.rs` defines designs, layers, and saved items. `src/templates.rs` holds the eight starter templates. `src/store.rs` reads and writes the JSON files and the mirrored SQLite database on disk. `src/app.rs` owns state, editing, history, and actions. `src/draw.rs` builds the view for a layer. `src/view.rs` holds the Rune view functions. `src/export.rs` renders a design offscreen and writes PNG or JPG. `src/main.rs` wires up the desktop app, keyboard shortcuts, scenes, and tests. `src/bin/mcp.rs` is the agent-facing MCP server. `src/lib.rs` shares the modules between the app, server, and Android host. `android/` and `scripts/android-apk.sh` hold the Android host and APK build.

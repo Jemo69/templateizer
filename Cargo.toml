@@ -4,8 +4,17 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[lib]
+name = "templateizer"
+crate-type = ["rlib", "cdylib"]
+path = "src/lib.rs"
+
+[features]
+default = ["desktop-dialogs"]
+desktop-dialogs = ["rune/native-file-dialog"]
+
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46", default-features = true, features = ["native-file-dialog"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "aedc65b22f9e167089736892bc6cad1621b45f46", default-features = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }

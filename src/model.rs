@@ -176,6 +176,35 @@ pub struct SavedItem {
     pub design: Design,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: String,
+    pub author: String,
+    pub body: String,
+    pub target: String,
+    pub resolved: bool,
+    pub created_at: i64,
+}
+
+impl Comment {
+    pub fn new(author: &str, body: &str, target: &str) -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        Self {
+            id: crate::store::new_id(),
+            author: author.trim().to_owned(),
+            body: body.trim().to_owned(),
+            target: target.trim().to_owned(),
+            resolved: false,
+            created_at: now,
+        }
+    }
+
+    pub fn summary(&self) -> String {
+        format!("{}: {}", self.author, self.body)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

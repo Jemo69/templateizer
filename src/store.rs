@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
 
-use crate::model::{ItemKind, SavedItem};
+use crate::model::{Comment, ItemKind, SavedItem};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -45,12 +45,89 @@ impl Store {
                 store.write_list(kind, &[])?;
             }
         }
+        if !store.comments_file().exists() {
+            store.write_comments(&[])?;
+        }
         let _ = store.open_db();
         Ok(store)
     }
 
     fn file(&self, kind: ItemKind) -> PathBuf {
         self.root.join(kind.file_name())
+    }
+
+    fn comments_file(&self) -> PathBuf {
+        self.root.join("comments.json")
+    }
+
+    fn read_comments(&self) -> Vec<Comment> {
+        let Ok(json) = fs::read_to_string(self.comments_file()) else { return Vec::new() };
+        serde_json::from_str(&json).unwrap_or_default()
+    }
+
+    fn write_comments(&self, comments: &[Comment]) -> io::Result<()> {
+        let json = serde_json::to_string_pretty(comments)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let path = self.comments_file();
+        let temp = path.with_extension("json.tmp");
+        fs::write(&temp, json)?;
+        fs::rename(temp, path)
+    }
+
+    fn mirror_comments(&self, comments: &[Comment]) -> rusqlite::Result<()> {
+        let mut db = self.open_db()?;
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM comments", [])?;
+        for comment in comments {
+            tx.execute(
+                "INSERT INTO comments (id, author, body, target, resolved, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![comment.id, comment.author, comment.body, comment.target,
+                    comment.resolved as i64, comment.created_at],
+            )?;
+        }
+        tx.commit()
+    }
+
+    pub fn list_comments(&self) -> Vec<Comment> {
+        let comments = self.read_comments();
+        if !comments.is_empty() {
+            return comments;
+        }
+        let Ok(db) = self.open_db() else { return Vec::new() };
+        let Ok(mut statement) = db.prepare(
+            "SELECT id, author, body, target, resolved, created_at FROM comments ORDER BY created_at, id",
+        ) else { return Vec::new() };
+        let Ok(rows) = statement.query_map([], |row| {
+            Ok(Comment {
+                id: row.get(0)?, author: row.get(1)?, body: row.get(2)?, target: row.get(3)?,
+                resolved: row.get::<_, i64>(4)? != 0, created_at: row.get(5)?,
+            })
+        }) else { return Vec::new() };
+        let recovered: Vec<Comment> = rows.filter_map(|row| row.ok()).collect();
+        if !recovered.is_empty() {
+            let _ = self.write_comments(&recovered);
+        }
+        recovered
+    }
+
+    pub fn save_comment(&self, comment: Comment) -> io::Result<()> {
+        let mut comments = self.read_comments();
+        if let Some(existing) = comments.iter_mut().find(|old| old.id == comment.id) {
+            *existing = comment;
+        } else {
+            comments.push(comment);
+        }
+        self.write_comments(&comments)?;
+        let _ = self.mirror_comments(&comments);
+        Ok(())
+    }
+
+    pub fn delete_comment(&self, id: &str) -> io::Result<()> {
+        let comments: Vec<Comment> = self.read_comments().into_iter().filter(|c| c.id != id).collect();
+        self.write_comments(&comments)?;
+        let _ = self.mirror_comments(&comments);
+        Ok(())
     }
 
     pub fn sqlite_path(&self) -> PathBuf {
@@ -67,6 +144,14 @@ impl Store {
                 design TEXT NOT NULL,
                 updated_at INTEGER NOT NULL,
                 PRIMARY KEY (kind, id)
+            );
+            CREATE TABLE IF NOT EXISTS comments (
+                id TEXT PRIMARY KEY,
+                author TEXT NOT NULL,
+                body TEXT NOT NULL,
+                target TEXT NOT NULL,
+                resolved INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
             )",
         )?;
         Ok(db)
@@ -204,6 +289,16 @@ mod tests {
         assert_eq!(store.list(ItemKind::Design).len(), 1);
         assert_eq!(store.sqlite_items(ItemKind::Design).len(), 1);
         assert!(store.load(ItemKind::Design, "b").is_none());
+
+        let comment = Comment::new("agent", "Change the headline", "design-a");
+        store.save_comment(comment.clone()).unwrap();
+        assert_eq!(store.list_comments().len(), 1);
+        let id = comment.id.clone();
+        let resolved = Comment { resolved: true, ..comment };
+        store.save_comment(resolved).unwrap();
+        assert!(store.list_comments()[0].resolved);
+        store.delete_comment(&id).unwrap();
+        assert!(store.list_comments().is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 }

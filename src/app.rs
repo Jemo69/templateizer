@@ -3,14 +3,14 @@ use std::path::PathBuf;
 
 use rune::{ImageCache, Pixels, TextEdit, Waker};
 
-use crate::model::{Align, Canvas, Design, Element, Fit, ItemKind, SavedItem, ShapeKind};
+use crate::model::{Align, Canvas, Comment, Design, Element, Fit, ItemKind, SavedItem, ShapeKind};
 use crate::store::{self, Store};
 use crate::templates;
 
-pub const FIELDS: [&str; 19] = [
+pub const FIELDS: [&str; 21] = [
     "name", "canvas_w", "canvas_h", "canvas_bg", "text", "x", "y", "w", "h", "rotation",
     "font_size", "line_height", "opacity", "stroke_width", "radius", "fill", "stroke",
-    "color", "save_name",
+    "color", "save_name", "comment_author", "comment_body",
 ];
 
 #[derive(Default)]
@@ -54,6 +54,9 @@ pub struct State {
     pub images: HashMap<String, Pixels>,
     pub fields: FieldMap,
     pub drag_start: Option<Design>,
+    pub comments: Vec<Comment>,
+    pub disk_signature: String,
+    pub last_poll: f64,
 }
 
 impl State {
@@ -63,6 +66,7 @@ impl State {
     }
 
     pub fn with_store(store: Store) -> Self {
+        let comments = store.list_comments();
         let mut state = Self {
             design: (templates::starters()[0].build)(),
             selected: None,
@@ -77,7 +81,11 @@ impl State {
             images: HashMap::new(),
             fields: FieldMap::new(),
             drag_start: None,
+            comments,
+            disk_signature: String::new(),
+            last_poll: 0.0,
         };
+        state.update_signature();
         state.sync_fields();
         state.commit();
         state
@@ -126,6 +134,77 @@ impl State {
                     self.fields.set(key, "");
                 }
             }
+        }
+    }
+
+    fn signature(designs: &[SavedItem], templates: &[SavedItem], comments: &[Comment]) -> String {
+        let mut parts = String::new();
+        for item in designs.iter().chain(templates.iter()) {
+            parts.push_str(&item.id);
+            parts.push_str(&serde_json::to_string(&item.design).unwrap_or_default());
+        }
+        for comment in comments {
+            parts.push_str(&serde_json::to_string(comment).unwrap_or_default());
+        }
+        parts
+    }
+
+    pub fn update_signature(&mut self) {
+        self.disk_signature = Self::signature(&self.designs, &self.templates, &self.comments);
+    }
+
+    pub fn sync_from_disk(&mut self) -> bool {
+        let designs = self.store.list(ItemKind::Design);
+        let templates = self.store.list(ItemKind::Template);
+        let comments = self.store.list_comments();
+        let signature = Self::signature(&designs, &templates, &comments);
+        if signature == self.disk_signature {
+            return false;
+        }
+        self.designs = designs;
+        self.templates = templates;
+        self.comments = comments;
+        self.disk_signature = signature;
+        self.sync_fields();
+        self.status = "Synced saved items and comments from disk.".to_owned();
+        true
+    }
+
+    pub fn add_comment(&mut self) {
+        let author = self.fields.get("comment_author").text.clone();
+        let body = self.fields.get("comment_body").text.clone();
+        if body.trim().is_empty() {
+            self.status = "Write a comment first.".to_owned();
+            return;
+        }
+        let author = if author.trim().is_empty() { "you" } else { author.trim() };
+        let target = self.selected.clone().unwrap_or_else(|| self.design.name.clone());
+        let comment = Comment::new(author, &body, &target);
+        if self.store.save_comment(comment).is_ok() {
+            self.comments = self.store.list_comments();
+            self.update_signature();
+            self.fields.set("comment_body", "");
+            self.status = "Comment added.".to_owned();
+        } else {
+            self.status = "Could not save comment.".to_owned();
+        }
+    }
+
+    pub fn resolve_comment(&mut self, id: &str) {
+        let Some(mut comment) = self.comments.iter().find(|c| c.id == id).cloned() else { return };
+        comment.resolved = true;
+        if self.store.save_comment(comment).is_ok() {
+            self.comments = self.store.list_comments();
+            self.update_signature();
+            self.status = "Comment resolved.".to_owned();
+        }
+    }
+
+    pub fn delete_comment(&mut self, id: &str) {
+        if self.store.delete_comment(id).is_ok() {
+            self.comments = self.store.list_comments();
+            self.update_signature();
+            self.status = "Comment deleted.".to_owned();
         }
     }
 
@@ -277,7 +356,7 @@ impl State {
         let number = value.parse::<f32>();
         match key {
             "name" => self.design.name = value,
-            "save_name" => {}
+            "save_name" | "comment_author" | "comment_body" => {}
             "canvas_bg" => {
                 if let Some(hex) = Self::apply_hex(&value) {
                     self.design.canvas.background = hex;
@@ -353,6 +432,7 @@ impl State {
         let item = SavedItem { id, name: name.clone(), design: self.design.clone() };
         if self.store.save(ItemKind::Design, item).is_ok() {
             self.designs = self.store.list(ItemKind::Design);
+            self.update_signature();
             self.status = format!("Saved design \"{name}\" on disk.");
         } else {
             self.status = "Could not save design.".to_owned();
@@ -367,6 +447,7 @@ impl State {
         let item = SavedItem { id: store::new_id(), name: name.clone(), design };
         if self.store.save(ItemKind::Template, item).is_ok() {
             self.templates = self.store.list(ItemKind::Template);
+            self.update_signature();
             self.status = format!("Saved template \"{name}\" on disk.");
         } else {
             self.status = "Could not save template.".to_owned();
@@ -384,6 +465,7 @@ impl State {
         if self.store.delete(kind, id).is_ok() {
             self.designs = self.store.list(ItemKind::Design);
             self.templates = self.store.list(ItemKind::Template);
+            self.update_signature();
             self.status = "Deleted saved item.".to_owned();
         }
     }

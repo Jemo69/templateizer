@@ -1,0 +1,120 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_INCREMENTAL: "0"
+  RUNE_REV: aedc65b22f9e167089736892bc6cad1621b45f46
+
+jobs:
+  desktop:
+    name: desktop-${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Build release binary
+        shell: bash
+        run: cargo build --release --bin templateizer --bin mcp
+      - name: Package (Linux)
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/release/templateizer target/release/mcp README.md LICENSE dist/
+          tar -czf templateizer-linux-x86_64.tar.gz -C dist .
+      - name: Package (Windows)
+        if: matrix.target == 'windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/release/templateizer.exe target/release/mcp.exe README.md LICENSE dist/
+          7z a templateizer-windows-x86_64.zip dist/* >/dev/null
+      - name: Package (macOS)
+        if: matrix.target == 'macos'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/release/templateizer target/release/mcp README.md LICENSE dist/
+          tar -czf templateizer-macos-$(uname -m).tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: |
+            templateizer-linux-x86_64.tar.gz
+            templateizer-windows-x86_64.zip
+            templateizer-macos-*.tar.gz
+
+  android:
+    name: android-apk
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain and Android target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-android-${{ matrix.abi }}
+          cache-on-failure: true
+      - name: Install Kotlin compiler
+        shell: bash
+        run: |
+          curl -fsSL -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          unzip -q kotlin.zip
+          echo "KOTLIN_HOME=$PWD/kotlinc" >> "$GITHUB_ENV"
+          echo "$PWD/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Verify Android toolchain
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "NDK=$ANDROID_NDK_LATEST_HOME"
+          command -v kotlinc
+          command -v keytool
+      - name: Build APK
+        shell: bash
+        run: bash scripts/android-apk.sh --abi ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.abi }}
+          path: target/android/templateizer/${{ matrix.abi }}/*.apk
+
+  release:
+    name: publish-release
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/**/*
