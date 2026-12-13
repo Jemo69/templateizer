@@ -3572,6 +3572,7 @@ name = "templateizer"
 version = "0.1.0"
 dependencies = [
  "image",
+ "jni-sys 0.3.1",
  "rune",
  "rusqlite",
  "serde",

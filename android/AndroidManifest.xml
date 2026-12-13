@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.jemo.templateizer"
-    android:versionCode="1"
-    android:versionName="0.1.0">
+    android:versionCode="2"
+    android:versionName="0.1.1">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -10,10 +10,11 @@
 
     <application
         android:label="Templateizer"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:hasCode="true">
         <activity
-            android:name="dev.rune.RuneActivity"
+            android:name="dev.jemo.templateizer.TemplateizerActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustNothing"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density">

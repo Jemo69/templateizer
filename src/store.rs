@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,7 +17,47 @@ pub fn new_id() -> String {
     format!("{nanos:x}-{seq:x}")
 }
 
-fn data_root() -> PathBuf {
+/// App-private files directory supplied by the Android host before the Rust app starts.
+static ANDROID_FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn install_android_files_dir(path: PathBuf) {
+    let _ = ANDROID_FILES_DIR.set(path);
+}
+
+/// Kotlin calls this with `Context.getFilesDir()` before `RuneView` starts the app spec.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_jemo_templateizer_TemplateizerActivity_installDataDir(
+    env: *mut jni_sys::JNIEnv,
+    _this: jni_sys::jobject,
+    path: jni_sys::jstring,
+) {
+    unsafe {
+        let table = &**env;
+        let (Some(get), Some(release)) = (table.GetStringUTFChars, table.ReleaseStringUTFChars)
+        else {
+            return;
+        };
+        let mut copy: jni_sys::jboolean = 0;
+        let chars = get(env, path, &mut copy);
+        if chars.is_null() {
+            return;
+        }
+        let text = std::ffi::CStr::from_ptr(chars)
+            .to_string_lossy()
+            .into_owned();
+        release(env, path, chars);
+        let dir = PathBuf::from(text);
+        if dir.is_absolute() {
+            install_android_files_dir(dir);
+        }
+    }
+}
+
+pub(crate) fn data_root() -> PathBuf {
+    if let Some(files) = ANDROID_FILES_DIR.get() {
+        return files.join("templateizer");
+    }
     if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
         return PathBuf::from(dir).join("Templateizer");
     }
@@ -270,6 +311,13 @@ mod tests {
             name: format!("Item {id}"),
             design: Design::new("test", Canvas::new(100, 100, "#ffffff"), vec![]),
         }
+    }
+
+    #[test]
+    fn android_files_dir_is_used_before_env_fallback() {
+        let files = std::env::temp_dir().join(format!("templateizer-android-files-{}", new_id()));
+        install_android_files_dir(files.clone());
+        assert_eq!(data_root(), files.join("templateizer"));
     }
 
     #[test]

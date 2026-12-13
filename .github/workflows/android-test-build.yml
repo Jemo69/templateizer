@@ -1,0 +1,62 @@
+name: android-test-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    name: headless-library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test-android-library
+          cache-on-failure: true
+      - name: Headless Android library checks
+        run: cargo test --lib --no-default-features
+
+  apk:
+    name: apk-${{ matrix.abi }}
+    needs: library
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Rust toolchain and Android target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test-android-${{ matrix.abi }}
+          cache-on-failure: true
+      - name: Install Kotlin compiler
+        shell: bash
+        run: |
+          curl -fsSL -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          unzip -q kotlin.zip
+          echo "KOTLIN_HOME=$PWD/kotlinc" >> "$GITHUB_ENV"
+          echo "$PWD/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Build APK
+        shell: bash
+        run: bash scripts/android-apk.sh --abi ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templateizer-${{ matrix.abi }}
+          path: target/android/templateizer/${{ matrix.abi }}/*.apk
+          if-no-files-found: error

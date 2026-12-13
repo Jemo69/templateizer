@@ -50,11 +50,15 @@ python3 "$ROOT/scripts/check_android_so.py" --so "$SO" --clang "$CC_PATH" \
 
 OUT="$ROOT/target/android/templateizer/$ABI"
 mkdir -p "$OUT/dex" "$OUT/apk/lib/$ABI"
-kotlinc -cp "$ANDROID_JAR" -jvm-target 11 -d "$OUT/classes.jar" "$ROOT"/android/kotlin/dev/rune/*.kt
+mapfile -t KT_SOURCES < <(find "$ROOT/android/kotlin" -type f -name '*.kt' | sort)
+kotlinc -cp "$ANDROID_JAR" -jvm-target 11 -d "$OUT/classes.jar" "${KT_SOURCES[@]}"
 KOTLIN_STDLIB="${KOTLIN_HOME:-}/lib/kotlin-stdlib.jar"
 [ -f "$KOTLIN_STDLIB" ] || KOTLIN_STDLIB="$(dirname "$(dirname "$(command -v kotlinc)")")/lib/kotlin-stdlib.jar"
 "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" "$KOTLIN_STDLIB"
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$ROOT/android/AndroidManifest.xml" -o "$OUT/unaligned.apk"
+# Resources are compiled separately: `--dir` belongs to `aapt2 compile`, not `link`.
+"$BUILD_TOOLS/aapt2" compile --dir "$ROOT/android/res" -o "$OUT/resources.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$ROOT/android/AndroidManifest.xml" \
+  -o "$OUT/unaligned.apk" "$OUT/resources.zip"
 cp "$OUT/dex/classes.dex" "$OUT/apk/classes.dex"
 cp "$SO" "$OUT/apk/lib/$ABI/libtemplateizer.so"
 (cd "$OUT/apk" && zip -q -r "$OUT/unaligned.apk" classes.dex "lib/$ABI/libtemplateizer.so")

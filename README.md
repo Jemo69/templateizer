@@ -58,7 +58,7 @@ Register it with an agent as a stdio MCP server pointing at the built `mcp` bina
 
 ## Releases
 
-`.github/workflows/release.yml` runs on a `v*` tag or manual dispatch. It builds release binaries for Linux, Windows, and macOS, packs the binary, README, and LICENSE into archives, and builds signed debug APKs for Android arm64 and x86_64 using the vendored Rune Kotlin host and `scripts/android-apk.sh`. All artifacts attach to a GitHub Release. The Rune git revision must stay identical in `Cargo.toml` and the Android host sources.
+`.github/workflows/release.yml` runs on a `v*` tag or manual dispatch. It builds release binaries for Linux, Windows, and macOS, packs the binary, README, and LICENSE into archives, and builds signed debug APKs for Android arm64 and x86_64 using the vendored Rune Kotlin host and `scripts/android-apk.sh`. All artifacts attach to a GitHub Release. The APK carries an adaptive launcher icon from `android/res`. Before publishing, CI checks the manifest version against the release tag and the Rune revision in `Cargo.toml` against the workflow pin, so a release cannot ship with stale metadata. `.github/workflows/android-test-build.yml` runs on a push to `main` or manual dispatch. It runs the headless library checks, then uploads both signed debug APKs as downloadable build artifacts.
 
 ## Local storage
 
@@ -73,6 +73,12 @@ cargo run -- --list-scenes
 cargo run -- --snap poster.png --scene poster --settle --size 1360x860 --scale 1
 cargo run -- --tree tree.json --scene poster --settle
 cargo run -- --script script.json --frames 24 --every 3 --strip strip.png
+```
+
+Run the Android library's spec checks on the build host, no device or window needed:
+
+```
+cargo test --lib --no-default-features
 ```
 
 The `poster`, `story`, and `thumbnail` scenes load matching starter templates. Script events can tap keys such as `starter-quote-card` or `add-text`, and drag the canvas handles. Release builds need Rune's `tooling` feature for these flags.

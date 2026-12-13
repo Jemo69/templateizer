@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Two layers behind the selected card. -->
+    <path
+        android:pathData="M44,44h32a6,6 0 0 1 6,6v26a6,6 0 0 1 -6,6h-32a6,6 0 0 1 -6,-6v-26a6,6 0 0 1 6,-6z"
+        android:strokeColor="#94A3B8"
+        android:strokeAlpha="0.5"
+        android:strokeWidth="2.5" />
+    <path
+        android:pathData="M38,39h32a6,6 0 0 1 6,6v26a6,6 0 0 1 -6,6h-32a6,6 0 0 1 -6,-6v-26a6,6 0 0 1 6,-6z"
+        android:strokeColor="#94A3B8"
+        android:strokeAlpha="0.8"
+        android:strokeWidth="2.5" />
+
+    <!-- Front card with two text lines. -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M32,34h32a6,6 0 0 1 6,6v26a6,6 0 0 1 -6,6h-32a6,6 0 0 1 -6,-6v-26a6,6 0 0 1 6,-6z" />
+    <path
+        android:fillColor="#475569"
+        android:pathData="M32,44h30v3h-30zM32,52h20v3h-20z" />
+
+    <!-- The editor's selection hardware: rotation handle above, resize handle on the corner. -->
+    <path
+        android:fillColor="#C9A227"
+        android:pathData="M47,29h2v5h-2zM44,25a4,4 0 1,0 8,0a4,4 0 1,0 -8,0zM64,66h7v7h-7z" />
+</vector>

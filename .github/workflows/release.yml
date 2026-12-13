@@ -66,6 +66,37 @@ jobs:
             templateizer-windows-x86_64.zip
             templateizer-macos-*.tar.gz
 
+  android-library:
+    name: android-library-headless
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-android-library
+          cache-on-failure: true
+      - name: Headless Android library checks
+        run: cargo test --lib --no-default-features
+      - name: Verify release metadata
+        shell: bash
+        run: |
+          total=$(grep -c 'rev = ' Cargo.toml)
+          matching=$(grep -c "rev = \"$RUNE_REV\"" Cargo.toml)
+          [ "$total" -eq "$matching" ] || {
+            echo "Cargo.toml has a Rune revision that differs from RUNE_REV ($RUNE_REV)"
+            exit 1
+          }
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            manifest_version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
+            [ "$manifest_version" = "$tag_version" ] || {
+              echo "Android versionName $manifest_version does not match tag $tag_version"
+              exit 1
+            }
+          fi
+
   android:
     name: android-apk
     runs-on: ubuntu-latest
@@ -111,7 +142,7 @@ jobs:
 
   release:
     name: publish-release
-    needs: [desktop, android]
+    needs: [desktop, android, android-library]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
