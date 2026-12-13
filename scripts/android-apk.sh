@@ -37,7 +37,7 @@ AR_PATH="$NDK_BIN/llvm-ar"
 TARGET_ENV="${TARGET//-/_}"
 export "CC_${TARGET_ENV}=${CC_PATH}"
 export "AR_${TARGET_ENV}=${AR_PATH}"
-export "CARGO_TARGET_${TARGET_ENV}_LINKER=${CC_PATH}"
+export "CARGO_TARGET_${TARGET_ENV^^}_LINKER=${CC_PATH}"
 
 PROFILE_ARGS=()
 [ "$PROFILE" = "release" ] && PROFILE_ARGS=(--release)
@@ -62,6 +62,6 @@ cp "$SO" "$OUT/apk/lib/$ABI/libtemplateizer.so"
 keytool -genkeypair -noprompt -keystore "$OUT/debug.keystore" -storepass android -keypass android \
   -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Templateizer,O=Jemo,C=US" >/dev/null 2>&1
 APK="$OUT/templateizer-$ABI.apk"
-"$BUILD_TOOLS/apksigner" sign --ks "$OUT/debug.keystore" --ks-pass pass:android --key-pass:android \
+"$BUILD_TOOLS/apksigner" sign --ks "$OUT/debug.keystore" --ks-pass pass:android --key-pass pass:android \
   --out "$APK" "$OUT/aligned.apk"
 echo "$APK"
